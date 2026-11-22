@@ -1,8 +1,8 @@
 import "server-only";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { createClient } from "@supabase/supabase-js";
 import { supabaseConfigured } from "@/lib/env";
+import { staffClient } from "@/lib/supabase-server";
 
 /**
  * Storage for SENSITIVE verification documents. Never public:
@@ -14,9 +14,8 @@ const DIR = path.join(process.env.DATA_DIR || path.join(process.cwd(), ".data"),
 export const ALLOWED_TYPES = ["application/pdf", "image/jpeg", "image/png"];
 export const MAX_BYTES = 10 * 1024 * 1024;
 
-function admin() {
-  return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
-}
+// Uses the officer's own session (storage RLS: verification officers only), or the service key if configured.
+const admin = () => staffClient();
 
 export async function storePrivateFile(id: string, file: File): Promise<string> {
   if (!ALLOWED_TYPES.includes(file.type)) throw new Error("Only PDF, JPEG or PNG files are accepted.");
@@ -24,8 +23,8 @@ export async function storePrivateFile(id: string, file: File): Promise<string> 
   const ext = file.type === "application/pdf" ? "pdf" : file.type === "image/png" ? "png" : "jpg";
   const key = `${id}.${ext}`;
   const bytes = Buffer.from(await file.arrayBuffer());
-  if (supabaseConfigured() && process.env.SUPABASE_SERVICE_ROLE_KEY) {
-    const { error } = await admin().storage.from(BUCKET).upload(key, bytes, { contentType: file.type, upsert: false });
+  if (supabaseConfigured()) {
+    const { error } = await (await admin()).storage.from(BUCKET).upload(key, bytes, { contentType: file.type, upsert: false });
     if (error) throw new Error(`Upload failed: ${error.message}`);
     return `supabase:${key}`;
   }
@@ -38,7 +37,7 @@ export async function readPrivateFile(storagePath: string): Promise<{ redirect?:
   const [kind, key] = storagePath.split(":");
   if (!key || key.includes("/") || key.includes("..")) throw new Error("Invalid path");
   if (kind === "supabase") {
-    const { data, error } = await admin().storage.from(BUCKET).createSignedUrl(key, 60);
+    const { data, error } = await (await admin()).storage.from(BUCKET).createSignedUrl(key, 60);
     if (error || !data) throw new Error("Could not sign URL");
     return { redirect: data.signedUrl };
   }

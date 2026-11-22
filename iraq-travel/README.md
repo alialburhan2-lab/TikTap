@@ -97,7 +97,10 @@ The migrations and seed were tested against PostgreSQL 16, including the RLS beh
    insert into public.users (id, email, display_name, role)
    values ('<auth user uuid>', 'you@example.com', 'Your Name', 'super_admin');
    ```
-5. Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` and `AUTH_SECRET` in `.env.local`. When Supabase is configured, the app uses it automatically and demo auth turns off.
+5. Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `AUTH_SECRET`. When Supabase is configured, the app uses it automatically and demo auth turns off.
+   * Staff actions run with **the signed-in staff member's own Supabase session**, so the database's RLS policies enforce every permission. No service key is required (staff sessions last about one hour, then you sign in again).
+   * `SUPABASE_SERVICE_ROLE_KEY` is optional. It is only needed to create staff logins from the admin Users page; otherwise create them in Supabase → Authentication and add their role in `public.users`.
+6. Sign in at `/admin` as super admin and click **Import initial content**. This fills the empty tables from the seed.
 
 ---
 

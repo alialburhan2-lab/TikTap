@@ -30,8 +30,10 @@ export async function loginAction(_: AdminFormState, form: FormData): Promise<Ad
   if (!email || !password) return { message: "Email and password are required." };
   const user = await authenticate(email, password);
   if (!user) return { message: "Invalid email or password." };
-  await startSession(user.id);
-  await audit(user, "login", "users", user.id);
+  await startSession(user.id, { accessToken: user.sbAccessToken, expiresIn: user.sbExpiresIn });
+  const { sbAccessToken: _t, sbExpiresIn: _e, ...sessionUser } = user;
+  void _t; void _e;
+  await audit(sessionUser, "login", "users", user.id).catch(() => undefined);
   redirect("/admin");
 }
 
@@ -197,6 +199,9 @@ export async function createUserAction(_: AdminFormState, form: FormData): Promi
   const users = await repo().list("users");
   if (users.some((u) => u.email === parsed.data.email)) return { message: "A user with this email already exists." };
   let id: string = newId();
+  if (supabaseConfigured() && !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    return { message: "Create the person in Supabase (Authentication → Users → Add user), then ask the developer/database to add their staff role. Creating logins from here needs the optional service key." };
+  }
   if (supabaseConfigured()) {
     const { createClient } = await import("@supabase/supabase-js");
     const sb = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
@@ -246,7 +251,7 @@ export async function importSeedAction(): Promise<void> {
   for (const entity of SEED_ORDER) {
     const existing = await r.list(entity);
     if (existing.length > 0) continue;
-    for (const rec of seed[entity] as EntityMap[typeof entity][]) await r.upsert(entity, rec);
+    for (const rec of seed[entity] as EntityMap[typeof entity][]) await r.insertOnly(entity, rec);
     imported.push(`${entity}:${(seed[entity] as unknown[]).length}`);
   }
   await audit(user, "seed_import", "system", null, imported.join(", ") || "nothing to import");

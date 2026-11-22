@@ -76,6 +76,9 @@ export const fileRepository: Repository = {
       return structuredClone(record);
     });
   },
+  async insertOnly<K extends EntityName>(entity: K, record: EntityMap[K]) {
+    await fileRepository.upsert(entity, record);
+  },
   remove<K extends EntityName>(entity: K, id: string) {
     return mutate((store) => {
       (store[entity] as EntityMap[K][]) = (store[entity] as EntityMap[K][]).filter((r) => r.id !== id);

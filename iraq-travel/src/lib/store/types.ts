@@ -6,6 +6,8 @@ export interface Repository {
   get<K extends EntityName>(entity: K, id: string): Promise<EntityMap[K] | null>;
   upsert<K extends EntityName>(entity: K, record: EntityMap[K]): Promise<EntityMap[K]>;
   remove<K extends EntityName>(entity: K, id: string): Promise<void>;
+  /** Insert without reading the row back (works for append-only / write-only tables under RLS). */
+  insertOnly<K extends EntityName>(entity: K, record: EntityMap[K]): Promise<void>;
 }
 
 export const TABLES: Record<EntityName, string> = {

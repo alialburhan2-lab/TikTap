@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 import { REPORT_TYPES } from "@/data/types";
-import { repo, newId } from "@/lib/store";
+import { publicRepo, newId } from "@/lib/store";
 import { rateLimit } from "@/lib/rate-limit";
 
 export type FormState = { ok: boolean; message?: string; errors?: Record<string, string> };
@@ -37,7 +37,7 @@ export async function submitReport(_: FormState, form: FormData): Promise<FormSt
   if (!parsed.success) return { ok: false, errors: fieldErrors(parsed.error) };
   const { consent: _consent, ...d } = parsed.data;
   void _consent;
-  await repo().upsert("scamReports", {
+  await publicRepo().insertOnly("scamReports", {
     id: newId(), createdAt: now(), updatedAt: now(), published: false,
     type: d.type as (typeof REPORT_TYPES)[number], providerName: d.providerName, providerType: d.providerType, governorateId: d.governorateId,
     description: d.description, amountPaid: d.amountPaid, expectedAmount: d.expectedAmount, incidentDate: d.incidentDate, contactEmail: d.contactEmail,
@@ -61,7 +61,7 @@ export async function submitReview(_: FormState, form: FormData): Promise<FormSt
   if (!(await rateLimit("review", 5, 60 * 60 * 1000))) return { ok: false, message: "Too many reviews from this connection. Please try again later." };
   const parsed = reviewSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { ok: false, errors: fieldErrors(parsed.error) };
-  await repo().upsert("reviews", { id: newId(), createdAt: now(), updatedAt: now(), published: true, ...parsed.data, status: "pending" });
+  await publicRepo().insertOnly("reviews", { id: newId(), createdAt: now(), updatedAt: now(), published: true, ...parsed.data, status: "pending" });
   return { ok: true };
 }
 
@@ -73,6 +73,6 @@ export async function saveItinerary(payload: unknown): Promise<{ ok: boolean; id
   const parsed = itinerarySchema.safeParse(payload);
   if (!parsed.success || JSON.stringify(payload).length > 100_000) return { ok: false };
   const id = newId();
-  await repo().upsert("travelItineraries", { id, createdAt: now(), updatedAt: now(), published: false, userId: null, title: parsed.data.title, input: parsed.data.input, days: parsed.data.days });
+  await publicRepo().insertOnly("travelItineraries", { id, createdAt: now(), updatedAt: now(), published: false, userId: null, title: parsed.data.title, input: parsed.data.input, days: parsed.data.days });
   return { ok: true, id };
 }

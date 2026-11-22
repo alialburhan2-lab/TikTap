@@ -1,13 +1,13 @@
 import "server-only";
 import type { EntityMap, EntityName, Governorate, TouristSite } from "@/data/types";
-import { repo } from "@/lib/store";
+import { publicRepo } from "@/lib/store";
 import { showDemoData } from "@/lib/env";
 import { isAdvisoryActive } from "@/lib/access";
 import { governoratePhotos, manifestPhotos } from "@/lib/photos";
 
 /** Public reads: only published records; demo records only when enabled. */
 export async function listPublic<K extends EntityName>(entity: K): Promise<EntityMap[K][]> {
-  const all = await repo().list(entity);
+  const all = await publicRepo().list(entity);
   const demo = showDemoData();
   return all.filter((r) => r.published && (demo || !r.isDemo));
 }

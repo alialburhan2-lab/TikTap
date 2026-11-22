@@ -8,11 +8,13 @@ import { authSecret, demoAuthEnabled, demoPassword, isProduction, supabaseConfig
 import { repo } from "@/lib/store";
 import { canManage, isStaff } from "@/lib/permissions";
 import { SEED_DATE } from "@/data/helpers";
+import { SB_ACCESS_COOKIE } from "@/lib/supabase-server";
 
 export const SESSION_COOKIE = "it_session";
 const SESSION_TTL_SECONDS = 60 * 60 * 8;
 
 export type SessionUser = Pick<AppUser, "id" | "email" | "displayName" | "role">;
+export type AuthResult = SessionUser & { sbAccessToken?: string; sbExpiresIn?: number };
 
 // ---------- password hashing (demo store) ----------
 export function hashPassword(password: string): string {
@@ -76,15 +78,19 @@ async function ensureDemoUsers(): Promise<void> {
 }
 
 // ---------- login / logout ----------
-export async function authenticate(email: string, password: string): Promise<SessionUser | null> {
+export async function authenticate(email: string, password: string): Promise<AuthResult | null> {
   const normalized = email.trim().toLowerCase();
   if (supabaseConfigured()) {
     const sb = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { auth: { persistSession: false } });
     const { data, error } = await sb.auth.signInWithPassword({ email: normalized, password });
-    if (error || !data.user) return null;
-    const profile = await repo().get("users", data.user.id);
-    if (!profile || profile.disabled) return null;
-    return { id: profile.id, email: profile.email, displayName: profile.displayName, role: profile.role };
+    if (error || !data.user || !data.session) return null;
+    // Read the profile with the user's own session (RLS "read own profile").
+    const asUser = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+      auth: { persistSession: false }, global: { headers: { Authorization: `Bearer ${data.session.access_token}` } },
+    });
+    const { data: row } = await asUser.from("users").select("id,email,display_name,role,disabled").eq("id", data.user.id).maybeSingle();
+    if (!row || row.disabled) return null;
+    return { id: row.id, email: row.email, displayName: row.display_name, role: row.role, sbAccessToken: data.session.access_token, sbExpiresIn: data.session.expires_in };
   }
   if (demoAuthEnabled()) {
     await ensureDemoUsers();
@@ -95,14 +101,19 @@ export async function authenticate(email: string, password: string): Promise<Ses
   return null;
 }
 
-export async function startSession(userId: string) {
-  (await cookies()).set(SESSION_COOKIE, createSessionToken(userId), {
-    httpOnly: true, sameSite: "lax", secure: isProduction, path: "/", maxAge: SESSION_TTL_SECONDS,
-  });
+export async function startSession(userId: string, sb?: { accessToken?: string; expiresIn?: number }) {
+  const jar = await cookies();
+  // With Supabase, the app session lasts as long as the Supabase access token (re-login afterwards).
+  const ttl = sb?.accessToken ? Math.min(SESSION_TTL_SECONDS, Math.max(300, (sb.expiresIn ?? 3600) - 60)) : SESSION_TTL_SECONDS;
+  const opts = { httpOnly: true, sameSite: "lax" as const, secure: isProduction, path: "/", maxAge: ttl };
+  jar.set(SESSION_COOKIE, createSessionToken(userId, Date.now() - (SESSION_TTL_SECONDS - ttl) * 1000), opts);
+  if (sb?.accessToken) jar.set(SB_ACCESS_COOKIE, sb.accessToken, opts);
 }
 
 export async function endSession() {
-  (await cookies()).delete(SESSION_COOKIE);
+  const jar = await cookies();
+  jar.delete(SESSION_COOKIE);
+  jar.delete(SB_ACCESS_COOKIE);
 }
 
 /** Resolve the current user from the signed cookie, re-reading role/disabled from the database each time. */
