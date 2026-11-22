@@ -4,10 +4,11 @@ import { repo } from "@/lib/store";
 import { VERIFICATION_STATUSES, type EntityName } from "@/data/types";
 import { ENTITIES, ENTITY_ORDER } from "@/lib/admin/entities";
 import { isStale } from "@/lib/localize";
+import { importSeedAction } from "@/app/admin/actions";
 
 export default async function Dashboard({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const user = await requireStaff();
-  const { denied } = await searchParams;
+  const { denied, imported } = await searchParams;
   const r = repo();
   const counts = await Promise.all(ENTITY_ORDER.map(async (e) => ({ e, list: await r.list(e) })));
   const [reports, docs, reviews, logs] = await Promise.all([r.list("scamReports"), r.list("verificationDocuments"), r.list("reviews"), r.list("adminLogs")]);
@@ -29,6 +30,16 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <h1 className="font-display text-3xl font-bold text-river-900">Welcome, {user.displayName}</h1>
         <p className="text-charcoal-600">Content health, moderation queues and data-quality analytics.</p>
       </div>
+      {imported && <p role="status" className="rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-900 ring-1 ring-emerald-600/20">Initial content import finished: {imported}</p>}
+      {user.role === "super_admin" && r.kind === "supabase" && counts.find((c) => c.e === "governorates")?.list.length === 0 && (
+        <form action={importSeedAction} className="card flex flex-wrap items-center justify-between gap-4 border-2 border-gold-400 p-6">
+          <div>
+            <h2 className="font-semibold text-river-900">The database is empty</h2>
+            <p className="text-sm text-charcoal-600">Import the initial content (18 governorates, all sites, sources and clearly-labelled DEMO samples). Only empty tables are filled; nothing is overwritten.</p>
+          </div>
+          <button className="btn-gold">Import initial content</button>
+        </form>
+      )}
       {denied && <p role="alert" className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-900 ring-1 ring-rose-500/30">Access denied: your role ({user.role}) does not have permission for that area.</p>}
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {tasks.map((t) => (

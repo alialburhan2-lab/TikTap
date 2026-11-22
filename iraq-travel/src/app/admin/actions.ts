@@ -229,3 +229,27 @@ export async function updateUserAction(id: string, form: FormData) {
   redirect("/admin/users");
 }
 
+
+// ---------------- first-run content import (Supabase) ----------------
+const SEED_ORDER = [
+  "officialSources", "governorates", "touristSites", "transportProviders", "hotels", "restaurants", "restaurantMenus",
+  "transportRoutes", "tourGuides", "priceRecords", "safetyAdvisories", "emergencyContacts", "reviews", "scamReports",
+] as const;
+
+/** Loads the initial content into EMPTY tables only (never overwrites existing records). Super admin only. */
+export async function importSeedAction(): Promise<void> {
+  const user = await requireRole("super_admin");
+  const { buildSeedStore } = await import("@/data/seed");
+  const seed = buildSeedStore();
+  const r = repo();
+  const imported: string[] = [];
+  for (const entity of SEED_ORDER) {
+    const existing = await r.list(entity);
+    if (existing.length > 0) continue;
+    for (const rec of seed[entity] as EntityMap[typeof entity][]) await r.upsert(entity, rec);
+    imported.push(`${entity}:${(seed[entity] as unknown[]).length}`);
+  }
+  await audit(user, "seed_import", "system", null, imported.join(", ") || "nothing to import");
+  refreshPublic();
+  redirect(`/admin?imported=${encodeURIComponent(imported.join(", ") || "none")}`);
+}
